@@ -249,6 +249,18 @@ jobs:
             fi
           done
           gh pr create --repo "${REPOSITORY}" --base main --head "${BRANCH}" --title "${title}" --body-file "${body_file}"
+      - name: Remove the approval label
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+          NEXT: ${{ needs.pick.outputs.next }}
+        run: |
+          if ! error="$(gh api -X DELETE "repos/${REPOSITORY}/issues/${NEXT}/labels/status%2Fapproved" --silent 2>&1)"; then
+            case "${error}" in
+              *"HTTP 404"*) ;;
+              *) echo "${error}" >&2; exit 1 ;;
+            esac
+          fi
       - name: Require the pull request
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
