@@ -28,6 +28,7 @@ const (
 	fileMode        = 0o644
 	perPage         = "per_page=100"
 	gitAuthUser     = "x-access-token"
+	maxPages        = 1000
 )
 
 var nextLink = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
@@ -120,7 +121,15 @@ func writeAtomic(path string, data []byte) error {
 func fetchAll(ctx context.Context, o Options, path string) ([]json.RawMessage, error) {
 	items := []json.RawMessage{}
 	url := o.APIURL + path
+	visited := map[string]bool{}
 	for url != "" {
+		if visited[url] {
+			return nil, fmt.Errorf("pagination link %q repeats", url)
+		}
+		if len(visited) >= maxPages {
+			return nil, fmt.Errorf("%s exceeds %d pages", path, maxPages)
+		}
+		visited[url] = true
 		var page []json.RawMessage
 		header, err := doJSON(ctx, o.Client, http.MethodGet, url, o.Token, nil, &page)
 		if err != nil {

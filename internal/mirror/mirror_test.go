@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -265,5 +266,59 @@ func TestTokenNotInGitConfig(t *testing.T) {
 	cfg := strings.ToLower(readFile(t, filepath.Join(dir, "git", "config")))
 	if strings.Contains(cfg, testToken) || strings.Contains(cfg, "extraheader") || strings.Contains(cfg, "authorization") {
 		t.Errorf("credentials in git config:\n%s", cfg)
+	}
+}
+
+func runAgainstServer(t *testing.T, handler http.HandlerFunc) error {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	work, cloneURL := originRepo(t)
+	commit(t, work, "a")
+	o := Options{Repo: "o/n", Dir: t.TempDir(), Token: testToken, APIURL: srv.URL, CloneURL: cloneURL, Client: srv.Client()}
+	return Run(context.Background(), o)
+}
+
+func TestRunRejectsRepeatedNextLink(t *testing.T) {
+	var self string
+	err := runAgainstServer(t, func(w http.ResponseWriter, r *http.Request) {
+		self = "http://" + r.Host + r.URL.RequestURI()
+		w.Header().Set("Link", fmt.Sprintf("<%s>; rel=\"next\"", self))
+		_, _ = w.Write([]byte("[]"))
+	})
+	if err == nil || !strings.Contains(err.Error(), "repeats") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestRunCapsPages(t *testing.T) {
+	f := newFakeAPI(t)
+	f.pageSize = 1
+	items := make([]any, maxPages+1)
+	for i := range items {
+		items[i] = map[string]any{"number": i + 1}
+	}
+	f.set("/repos/o/n/issues", items...)
+	work, cloneURL := originRepo(t)
+	commit(t, work, "a")
+	err := Run(context.Background(), options(f, t.TempDir(), cloneURL))
+	if err == nil || !strings.Contains(err.Error(), "pages") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestRunRejectsForeignNextLink(t *testing.T) {
+	var foreignHits atomic.Int32
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreignHits.Add(1)
+		_, _ = w.Write([]byte("[]"))
+	}))
+	t.Cleanup(foreign.Close)
+	err := runAgainstServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", fmt.Sprintf("<%s/x>; rel=\"next\"", foreign.URL))
+		_, _ = w.Write([]byte("[]"))
+	})
+	if err == nil || foreignHits.Load() != 0 {
+		t.Fatalf("err %v foreign hits %d", err, foreignHits.Load())
 	}
 }
