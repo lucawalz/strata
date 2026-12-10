@@ -72,6 +72,25 @@ jobs:
       - run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) "$ACTIONLINT_VERSION"
       - run: ./actionlint -color
 
+  image-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: ko-build/setup-ko@61b4d1d396f5b2e7d6bb6fefdce3dc38d1a13445 # v0.10
+        with:
+          version: v0.18.1
+      - name: ko build
+        env:
+          KO_DOCKER_REPO: ko.local
+        run: ko build --push=false ./cmd/strata
+
   zizmor:
     uses: lucawalz/.github/.github/workflows/zizmor.yml@5333f0435a0fb40f435a63ad17ef894e14ec5b54 # v0.4.0
     permissions:
@@ -123,6 +142,7 @@ jobs:
       - test
       - actionlint
       - zizmor
+      - image-build
       - skills
       - notes-fixture
       - pr-title

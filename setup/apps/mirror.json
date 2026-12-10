@@ -1,0 +1,16 @@
+{
+  "name": "strata-mirror",
+  "url": "https://github.com/lucawalz/strata",
+  "hook_attributes": {
+    "url": "https://github.com/lucawalz/strata",
+    "active": false
+  },
+  "public": false,
+  "default_permissions": {
+    "contents": "read",
+    "issues": "read",
+    "pull_requests": "read",
+    "metadata": "read"
+  },
+  "default_events": []
+}

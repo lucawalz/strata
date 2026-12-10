@@ -29,6 +29,18 @@ Not released yet. Build from source with Go 1.27 or later:
 go install github.com/lucawalz/strata/cmd/strata@latest
 ```
 
+Each release also publishes a container image, built with ko on a pinned Chainguard git base image because `strata mirror` runs git. The image runs as a non-root user:
+
+```
+docker run --rm ghcr.io/lucawalz/strata:<tag> mirror
+```
+
+The image carries a build provenance attestation. Verify it with the GitHub CLI:
+
+```
+gh attestation verify oci://ghcr.io/lucawalz/strata:<tag> -R lucawalz/strata
+```
+
 ## Usage
 
 Check the notes tree of a repository (defaults to the current directory):
@@ -74,6 +86,14 @@ The reusable workflows `commands.yml` and `worker.yml` run masonbot, a GitHub Ap
 The caller of `commands.yml` triggers on `issue_comment` of type `created` and grants `contents: read`. A comment counts only when the owner posts it directly, not through an App, and its first line is `@strata approve`, `@strata hold` or `@strata close`. `approve` works on issues only: masonbot records a hash of the issue title and body and adds `status/approved`. `hold` adds `do-not-merge/hold`, which blocks the merge until the owner removes the label. `close` comments and closes. Any other `@strata` first line from the owner gets one usage reply.
 
 The caller of `worker.yml` triggers on `issues` of type `labeled` and on `workflow_dispatch`, grants `contents: read` and `actions: write`, and passes its own file name as `workflow-file`. Each run takes the oldest approval among open issues labelled `status/approved` without an open masonbot pull request, has Claude Code work on it, and dispatches the caller again so the queue drains. masonbot commits to `docs/issue-N` with GitHub's signature and opens a pull request that closes the issue on merge. An issue whose title or body changed after approval is refused and loses `status/approved`; a failed run comments the run link on the issue and removes the label.
+
+The manifests under `setup/apps/` describe the two GitHub Apps. `masonbot.json` requests Contents, Issues and Pull requests write plus Metadata read, and `mirror.json` requests the same scopes read-only; neither subscribes to events or enables a webhook. GitHub accepts a manifest only through its manifest flow, so the manual steps are:
+
+1. Create each App from its manifest, or in the App settings with the listed permissions, and keep it private to the owner's account.
+2. Generate a private key for each App.
+3. Install each App on the notes repository only.
+4. For masonbot, store the client id as `MASON_APP_CLIENT_ID` and the key as `MASON_APP_PRIVATE_KEY` in the `worker` environment.
+5. For the mirror App, keep the key file on the machine that runs `strata mirror` and point `STRATA_APP_PRIVATE_KEY_FILE` at it, with the client id in `STRATA_APP_CLIENT_ID`.
 
 Setting the repository variable `STRATA_KILL_SWITCH` to `on` keeps the worker from starting, and the command workflow then answers every command with `strata is stopped (STRATA_KILL_SWITCH is on)`.
 
