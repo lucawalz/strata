@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/lucawalz/strata/compare/v0.2.0...v0.2.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **workflows:** tolerate a missing approval label when a worker run fails ([8278c5e](https://github.com/lucawalz/strata/commit/8278c5eaae72e366868287ff70b18f8641488a31))
+
 ## [0.2.0](https://github.com/lucawalz/strata/compare/v0.1.4...v0.2.0) (2026-12-10)
 
 
