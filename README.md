@@ -23,7 +23,7 @@ This repository holds the note format, the `strata` command that checks a notes 
 
 ## Installation
 
-Not released yet. Build from source with Go 1.27 or later:
+Install a release with Go 1.27 or later:
 
 ```
 go install github.com/lucawalz/strata/cmd/strata@latest
@@ -32,7 +32,12 @@ go install github.com/lucawalz/strata/cmd/strata@latest
 Each release also publishes a container image, built with ko on a pinned Chainguard git base image because `strata mirror` runs git. The image runs as a non-root user:
 
 ```
-docker run --rm ghcr.io/lucawalz/strata:<tag> mirror
+docker run --rm \
+  -e STRATA_APP_CLIENT_ID=CLIENT_ID \
+  -e STRATA_APP_PRIVATE_KEY_FILE=/run/secrets/mirror.pem \
+  -v /path/to/mirror.pem:/run/secrets/mirror.pem:ro \
+  -v /path/to/mirror:/mirror \
+  ghcr.io/lucawalz/strata:<tag> mirror --repo OWNER/NOTES --dir /mirror
 ```
 
 The image carries a build provenance attestation. Verify it with the GitHub CLI:
@@ -77,7 +82,7 @@ strata skills sync --to .claude/skills
 
 `--format github` prints GitHub workflow commands instead of text lines.
 
-A notes repository calls the reusable workflows `check.yml`, `audit.yml` and `gate.yml` from its own workflows. The caller of `check.yml` grants `contents: read` and `pull-requests: read`, and adds `labeled` and `unlabeled` to its `pull_request_target` types so that adding or removing a hold re-runs its hold job. The caller of `audit.yml` grants `contents: read` and, on its report job, `issues: write`. The caller job of `gate.yml` uses `secrets: inherit` and passes the aggregate `result` of its check jobs and the `head-sha` to report on. `GATE_APP_CLIENT_ID` and `GATE_APP_PRIVATE_KEY` exist only as secrets of the `gate` environment, which is limited to `main`, and never as repository secrets.
+A notes repository calls the reusable workflows `check.yml`, `audit.yml` and `gate.yml` from its own workflows. The caller of `check.yml` grants `contents: read` and `pull-requests: read`, and adds `labeled` and `unlabeled` to its `pull_request_target` types so that adding or removing a hold re-runs its hold job. Callers moving to 0.2.0 add both, since GitHub refuses to start the run without `pull-requests: read`. The caller of `audit.yml` grants `contents: read` and, on its report job, `issues: write`. The caller job of `gate.yml` uses `secrets: inherit` and passes the aggregate `result` of its check jobs and the `head-sha` to report on. `GATE_APP_CLIENT_ID` and `GATE_APP_PRIVATE_KEY` exist only as secrets of the `gate` environment, which is limited to `main`, and never as repository secrets.
 
 The reusable workflows `commands.yml` and `worker.yml` run masonbot, a GitHub App that the owner registers under any name and installs on the notes repository only, with Contents, Issues and Pull requests read and write. Both run in an environment named `worker`, limited to `main` like `gate`, which holds `MASON_APP_CLIENT_ID`, `MASON_APP_PRIVATE_KEY` and one of `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. The API key wins when both are set; with neither, the worker fails. The caller jobs use `secrets: inherit`.
 
@@ -85,17 +90,17 @@ The reusable workflows `commands.yml` and `worker.yml` run masonbot, a GitHub Ap
 
 The caller of `commands.yml` triggers on `issue_comment` of type `created` and grants `contents: read`. A comment counts only when the owner posts it directly, not through an App, and its first line is `@strata approve`, `@strata hold` or `@strata close`. `approve` works on issues only: masonbot records a hash of the issue title and body and adds `status/approved`. `hold` adds `do-not-merge/hold`, which blocks the merge until the owner removes the label. `close` comments and closes. Any other `@strata` first line from the owner gets one usage reply.
 
-The caller of `worker.yml` triggers on `issues` of type `labeled` and on `workflow_dispatch`, grants `contents: read` and `actions: write`, and passes its own file name as `workflow-file`. Each run takes the oldest approval among open issues labelled `status/approved` without an open masonbot pull request, has Claude Code work on it, and dispatches the caller again so the queue drains. masonbot commits to `docs/issue-N` with GitHub's signature and opens a pull request that closes the issue on merge. An issue whose title or body changed after approval is refused and loses `status/approved`; a failed run comments the run link on the issue and removes the label.
+The caller of `worker.yml` triggers on `issues` of type `labeled` and on `workflow_dispatch`, grants `contents: read` and `actions: write`, and passes its own file name as `workflow-file`. Each run takes the oldest approval among open issues labelled `status/approved` without an open masonbot pull request, has Claude Code work on it, and dispatches the caller again so the queue drains. Issues labelled `do-not-merge/hold` are skipped. masonbot commits to `docs/issue-N` with GitHub's signature, opens a pull request that closes the issue on merge, and then removes `status/approved`. An issue whose title or body changed after approval is refused and loses `status/approved`; a failed run comments the run link on the issue and removes the label.
 
-The manifests under `setup/apps/` describe the two GitHub Apps. `masonbot.json` requests Contents, Issues and Pull requests write plus Metadata read, and `mirror.json` requests the same scopes read-only; neither subscribes to events or enables a webhook. GitHub accepts a manifest only through its manifest flow, so the manual steps are:
+The manifests under `setup/apps/` describe the two GitHub Apps. `masonbot.json` requests Contents, Issues and Pull requests write plus Metadata read, and `mirror.json` requests the same scopes read-only; neither subscribes to events or enables a webhook. The manual steps are:
 
-1. Create each App from its manifest, or in the App settings with the listed permissions, and keep it private to the owner's account.
+1. Create each App in the App settings with the listed permissions, or through the manifest flow by posting the manifest to `https://github.com/settings/apps/new`, and keep it private to the owner's account. When GitHub reports the name as taken, change the `name` field.
 2. Generate a private key for each App.
 3. Install each App on the notes repository only.
 4. For masonbot, store the client id as `MASON_APP_CLIENT_ID` and the key as `MASON_APP_PRIVATE_KEY` in the `worker` environment.
 5. For the mirror App, keep the key file on the machine that runs `strata mirror` and point `STRATA_APP_PRIVATE_KEY_FILE` at it, with the client id in `STRATA_APP_CLIENT_ID`.
 
-Setting the repository variable `STRATA_KILL_SWITCH` to `on` keeps the worker from starting, and the command workflow then answers every command with `strata is stopped (STRATA_KILL_SWITCH is on)`.
+Setting the repository variable `STRATA_KILL_SWITCH` to `on` keeps the worker from starting. `@strata hold` and `@strata close` still apply, and the command workflow answers any other command with `strata is stopped (STRATA_KILL_SWITCH is on)`.
 
 Commits made by a Claude Code web session are authored by `Claude <noreply@anthropic.com>` and carry GitHub's signature instead of the owner's key, so the governance check rejects them on governance paths until the owner reviews the branch and re-signs it with `just resign`. Their pull requests open under the owner's account through the Claude GitHub App.
 
@@ -105,8 +110,8 @@ Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). For
 
 ## Roadmap
 
-1. Foundation: note format, checks, governance, local search (in progress)
-2. First agent identity and `@strata` commands
+1. Foundation: note format, checks, governance, local search (done)
+2. First agent identity and `@strata` commands (in progress)
 3. Connector for every Claude surface
 4. Earned autonomy with canary-tested reviews
 5. Paperless ingest
