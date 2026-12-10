@@ -90,6 +90,27 @@ func TestCommandWithoutOwner(t *testing.T) {
 	}
 }
 
+func TestQueueCommand(t *testing.T) {
+	root := t.TempDir()
+	good := lifecycle.ApprovalMarker(lifecycle.SnapshotHash("t", "b"))
+	stale := lifecycle.ApprovalMarker(lifecycle.SnapshotHash("t", "old"))
+	writeFile(t, root, "issues.json", fmt.Sprintf(`[
+{"number":3,"title":"t","body":"b","comments":[{"author":"masonbot[bot]","body":%q,"created_at":"2026-12-02T00:00:00Z"}],"has_open_pr":false},
+{"number":4,"title":"t","body":"b","comments":[{"author":"masonbot[bot]","body":%q,"created_at":"2026-12-01T00:00:00Z"}],"has_open_pr":false},
+{"number":5,"title":"t","body":"b","comments":[{"author":"owner","body":%q,"created_at":"2026-11-01T00:00:00Z"}],"has_open_pr":false}
+]`, good, stale, good))
+	code, out, errOut := exec1(t, "queue", "--issues", filepath.Join(root, "issues.json"), "--bot", "masonbot[bot]")
+	if code != exitOK || out != "refused=4\nnext=3\n" {
+		t.Fatalf("code %d out %q err %q", code, out, errOut)
+	}
+	if code, _, _ := exec1(t, "queue", "--issues", filepath.Join(root, "issues.json")); code != exitUsage {
+		t.Fatalf("missing --bot: code %d", code)
+	}
+	if code, _, _ := exec1(t, "queue", "--issues", filepath.Join(root, "missing.json"), "--bot", "x"); code != exitUsage {
+		t.Fatalf("missing file: code %d", code)
+	}
+}
+
 func TestTreeExitCodes(t *testing.T) {
 	cases := []struct {
 		name string

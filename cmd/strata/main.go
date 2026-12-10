@@ -32,7 +32,7 @@ const (
 
 	anthropicURL = "https://api.anthropic.com"
 	apiKeyEnv    = "ANTHROPIC_API_KEY"
-	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]"
+	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]\n       strata queue --issues FILE --bot LOGIN"
 )
 
 var githubEscapes = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
@@ -63,6 +63,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if cmd == "command" {
 		return runCommand(rest, stdout, stderr)
+	}
+	if cmd == "queue" {
+		return runQueue(rest, stdout, stderr)
 	}
 	var sub string
 	switch cmd {
@@ -260,6 +263,32 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 	if verb == lifecycle.VerbApprove {
 		hash := lifecycle.SnapshotHash(ev.Issue.Title, ev.Issue.Body)
 		_, _ = fmt.Fprintf(stdout, "hash=%s\nmarker=%s\n", hash, lifecycle.ApprovalMarker(hash))
+	}
+	return exitOK
+}
+
+func runQueue(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("queue", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	issuesPath := flags.String("issues", "", "JSON array of issues")
+	bot := flags.String("bot", "", "approval bot login")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 || *issuesPath == "" || *bot == "" {
+		return fail(stderr, "%s", usage)
+	}
+	raw, err := os.ReadFile(*issuesPath)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	var issues []lifecycle.QueueIssue
+	if err := json.Unmarshal(raw, &issues); err != nil {
+		return fail(stderr, "issues %s: %v", *issuesPath, err)
+	}
+	next, refused := lifecycle.Pick(issues, *bot)
+	for _, n := range refused {
+		_, _ = fmt.Fprintf(stdout, "refused=%d\n", n)
+	}
+	if next != 0 {
+		_, _ = fmt.Fprintf(stdout, "next=%d\n", next)
 	}
 	return exitOK
 }
