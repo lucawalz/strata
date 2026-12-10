@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,7 +20,6 @@ const (
 	gitDirName      = "git"
 	issuesDirName   = "issues"
 	issuesNewSuffix = ".new"
-	issuesOldSuffix = ".old"
 	lastSuccessName = "last-success"
 	tempPrefix      = ".tmp-"
 	dirMode         = 0o755
@@ -58,7 +56,7 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	issues := filepath.Join(o.Dir, issuesDirName)
-	if err := recoverLeftovers(issues); err != nil {
+	if err := os.RemoveAll(issues + issuesNewSuffix); err != nil {
 		return err
 	}
 	if err := syncGit(ctx, o); err != nil {
@@ -69,19 +67,6 @@ func Run(ctx context.Context, o Options) error {
 	}
 	stamp := time.Now().UTC().Format(time.RFC3339) + "\n"
 	return writeAtomic(filepath.Join(o.Dir, lastSuccessName), []byte(stamp))
-}
-
-func recoverLeftovers(issues string) error {
-	oldDir := issues + issuesOldSuffix
-	if err := os.RemoveAll(issues + issuesNewSuffix); err != nil {
-		return err
-	}
-	if _, err := os.Stat(issues); errors.Is(err, fs.ErrNotExist) {
-		if err := os.Rename(oldDir, issues); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	return os.RemoveAll(oldDir)
 }
 
 func gitCommand(ctx context.Context, token string, args ...string) *exec.Cmd {
@@ -170,16 +155,10 @@ func exportIssues(ctx context.Context, o Options, issues string) (err error) {
 			return err
 		}
 	}
-	oldDir := issues + issuesOldSuffix
-	if _, statErr := os.Stat(issues); statErr == nil {
-		if err := os.Rename(issues, oldDir); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(newDir, issues); err != nil {
+	if err := os.RemoveAll(issues); err != nil {
 		return err
 	}
-	return os.RemoveAll(oldDir)
+	return os.Rename(newDir, issues)
 }
 
 func exportIssue(ctx context.Context, o Options, dir string, raw json.RawMessage) error {
@@ -196,22 +175,21 @@ func exportIssue(ctx context.Context, o Options, dir string, raw json.RawMessage
 	n := strconv.Itoa(head.Number)
 	base := "/repos/" + o.Repo
 	doc := map[string]any{"issue": raw}
-	parts := []struct{ key, path string }{{"comments", base + "/issues/" + n + "/comments?" + perPage}}
+	parts := map[string]string{"comments": base + "/issues/" + n + "/comments?" + perPage}
 	if head.PullRequest != nil {
-		parts = append(parts,
-			struct{ key, path string }{"reviews", base + "/pulls/" + n + "/reviews?" + perPage},
-			struct{ key, path string }{"review_comments", base + "/pulls/" + n + "/comments?" + perPage})
+		parts["reviews"] = base + "/pulls/" + n + "/reviews?" + perPage
+		parts["review_comments"] = base + "/pulls/" + n + "/comments?" + perPage
 	}
-	for _, p := range parts {
-		items, err := fetchAll(ctx, o, p.path)
+	for key, path := range parts {
+		items, err := fetchAll(ctx, o, path)
 		if err != nil {
 			return err
 		}
-		doc[p.key] = items
+		doc[key] = items
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(dir, n+".json"), data)
+	return os.WriteFile(filepath.Join(dir, n+".json"), data, fileMode)
 }

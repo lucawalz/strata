@@ -225,13 +225,13 @@ func TestRunFailureKeepsPrevious(t *testing.T) {
 	}
 }
 
-func TestRunRecoversLeftovers(t *testing.T) {
+func TestRunClearsLeftovers(t *testing.T) {
 	f := newFakeAPI(t)
 	seedBasic(f)
 	work, cloneURL := originRepo(t)
 	commit(t, work, "a")
 	dir := t.TempDir()
-	for _, p := range []string{"issues.new/9.json", "issues.old/8.json"} {
+	for _, p := range []string{"issues.new/9.json", "issues/8.json"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -244,7 +244,7 @@ func TestRunRecoversLeftovers(t *testing.T) {
 		t.Fatal("expected failure")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "issues", "8.json")); err != nil {
-		t.Errorf("previous tree not restored from issues.old: %v", err)
+		t.Errorf("previous tree lost: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "issues.new")); err == nil {
 		t.Error("issues.new left behind")
