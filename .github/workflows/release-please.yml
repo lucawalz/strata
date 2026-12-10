@@ -50,7 +50,11 @@ jobs:
         run: ko login ghcr.io --username "$REGISTRY_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
       - name: Build and push
         id: build
-        run: echo "digest=$(ko build ./cmd/strata --bare --tags "$RELEASE_TAG" | awk -F@ 'END { print $2 }')" >> "$GITHUB_OUTPUT"
+        run: |
+          image="$(ko build ./cmd/strata --bare --tags "$RELEASE_TAG")"
+          digest="${image##*@}"
+          if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "ko build produced no digest: ${image}" >&2; exit 1; fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/lucawalz/strata
