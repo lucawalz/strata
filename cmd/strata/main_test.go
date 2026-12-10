@@ -90,6 +90,42 @@ func TestCommandWithoutOwner(t *testing.T) {
 	}
 }
 
+func TestHoldCommand(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "strata.yml", "owner_id: 100\n")
+	writeFile(t, root, "free.json", `["bug"]`)
+	writeFile(t, root, "held.json", `["do-not-merge/hold"]`)
+	writeFile(t, root, "removed.json", `[{"event":"labeled","label":{"name":"do-not-merge/hold"},"actor":{"id":200}},{"event":"unlabeled","label":{"name":"do-not-merge/hold"},"actor":{"id":300}}]`)
+	writeFile(t, root, "empty.json", "[]")
+	writeFile(t, root, "broken.json", "{")
+	hold := func(labels, timeline string) (int, string) {
+		code, out, _ := exec1(t, "hold", "--labels", filepath.Join(root, labels), "--timeline", filepath.Join(root, timeline), "--root", root)
+		return code, out
+	}
+	if code, out := hold("free.json", "empty.json"); code != exitOK || out != "" {
+		t.Fatalf("free: code %d out %q", code, out)
+	}
+	if code, out := hold("held.json", "empty.json"); code != exitFindings || !strings.Contains(out, "do-not-merge/hold") {
+		t.Fatalf("label: code %d out %q", code, out)
+	}
+	if code, out := hold("free.json", "removed.json"); code != exitFindings || !strings.Contains(out, "300") {
+		t.Fatalf("foreign removal: code %d out %q", code, out)
+	}
+	if code, _ := hold("broken.json", "empty.json"); code != exitUsage {
+		t.Fatalf("invalid labels: code %d", code)
+	}
+	if code, _ := hold("free.json", "broken.json"); code != exitUsage {
+		t.Fatalf("invalid timeline: code %d", code)
+	}
+	if code, _, _ := exec1(t, "hold", "--labels", filepath.Join(root, "free.json"), "--root", root); code != exitUsage {
+		t.Fatalf("missing --timeline: code %d", code)
+	}
+	writeFile(t, root, "strata.yml", "owner_id: -1\n")
+	if code, _ := hold("free.json", "empty.json"); code != exitUsage {
+		t.Fatalf("invalid config: code %d", code)
+	}
+}
+
 func TestQueueCommand(t *testing.T) {
 	root := t.TempDir()
 	good := lifecycle.ApprovalMarker(lifecycle.SnapshotHash("t", "b"))

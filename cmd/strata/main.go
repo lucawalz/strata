@@ -32,7 +32,7 @@ const (
 
 	anthropicURL = "https://api.anthropic.com"
 	apiKeyEnv    = "ANTHROPIC_API_KEY"
-	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]\n       strata queue --issues FILE --bot LOGIN"
+	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]\n       strata queue --issues FILE --bot LOGIN\n       strata hold --labels FILE --timeline FILE [--root DIR]"
 )
 
 var githubEscapes = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
@@ -66,6 +66,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if cmd == "queue" {
 		return runQueue(rest, stdout, stderr)
+	}
+	if cmd == "hold" {
+		return runHold(rest, stdout, stderr)
 	}
 	var sub string
 	switch cmd {
@@ -289,6 +292,45 @@ func runQueue(args []string, stdout, stderr io.Writer) int {
 	}
 	if next != 0 {
 		_, _ = fmt.Fprintf(stdout, "next=%d\n", next)
+	}
+	return exitOK
+}
+
+func readJSONFile(path string, into any) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func runHold(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("hold", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("root", ".", "repository root")
+	labelsPath := flags.String("labels", "", "JSON array of label names")
+	timelinePath := flags.String("timeline", "", "JSON array of timeline events")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 || *labelsPath == "" || *timelinePath == "" {
+		return fail(stderr, "%s", usage)
+	}
+	cfg, err := loadStrictConfig(*root)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	var labels []string
+	if err := readJSONFile(*labelsPath, &labels); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	var timeline []lifecycle.TimelineEvent
+	if err := readJSONFile(*timelinePath, &timeline); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if held, reason := lifecycle.HoldActive(labels, timeline, cfg.OwnerID); held {
+		_, _ = fmt.Fprintln(stdout, reason)
+		return exitFindings
 	}
 	return exitOK
 }
