@@ -35,7 +35,7 @@ func TestDecide(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Decide(tc.c, tc.t, owner); got != tc.want {
-				t.Errorf("got %d want %d", got, tc.want)
+				t.Errorf("got %s want %s", got, tc.want)
 			}
 		})
 	}

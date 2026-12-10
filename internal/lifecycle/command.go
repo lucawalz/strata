@@ -7,15 +7,15 @@ import (
 	"strings"
 )
 
-type Verb int
+type Verb string
 
 const (
-	VerbNone Verb = iota
-	VerbApprove
-	VerbHold
-	VerbClose
-	VerbUsage
-	VerbApprovePR
+	VerbNone      Verb = "none"
+	VerbApprove   Verb = "approve"
+	VerbHold      Verb = "hold"
+	VerbClose     Verb = "close"
+	VerbUsage     Verb = "usage"
+	VerbApprovePR Verb = "approve-pr"
 )
 
 const (

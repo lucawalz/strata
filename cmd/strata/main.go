@@ -234,15 +234,6 @@ type issueCommentEvent struct {
 	} `json:"issue"`
 }
 
-var verbNames = map[lifecycle.Verb]string{
-	lifecycle.VerbNone:      "none",
-	lifecycle.VerbApprove:   "approve",
-	lifecycle.VerbHold:      "hold",
-	lifecycle.VerbClose:     "close",
-	lifecycle.VerbUsage:     "usage",
-	lifecycle.VerbApprovePR: "approve-pr",
-}
-
 func runCommand(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("command", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -270,7 +261,7 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 		lifecycle.Comment{Body: ev.Comment.Body, SenderID: ev.Comment.User.ID, SenderType: ev.Comment.User.Type, ViaApp: ev.Comment.PerformedViaGitHubApp != nil},
 		lifecycle.Target{IsPullRequest: ev.Issue.PullRequest != nil, Title: ev.Issue.Title, Body: ev.Issue.Body},
 		cfg.OwnerID)
-	_, _ = fmt.Fprintf(stdout, "verb=%s\n", verbNames[verb])
+	_, _ = fmt.Fprintf(stdout, "verb=%s\n", verb)
 	if verb == lifecycle.VerbApprove {
 		hash := lifecycle.SnapshotHash(ev.Issue.Title, ev.Issue.Body)
 		_, _ = fmt.Fprintf(stdout, "hash=%s\nmarker=%s\n", hash, lifecycle.ApprovalMarker(hash))
