@@ -92,6 +92,7 @@ jobs:
           BOT: ${{ steps.app-token.outputs.app-slug }}[bot]
           EVENT_NAME: ${{ github.event_name }}
           SENDER: ${{ github.event.sender.login }}
+          HOLD_LABEL: do-not-merge/hold
           REFUSED_REPLY: The title or body changed after approval, so the worker skipped this issue and removed status/approved. Comment `@strata approve` to approve the current text.
         run: |
           set -o pipefail
@@ -104,7 +105,7 @@ jobs:
           gh api "repos/${REPOSITORY}/pulls?state=open&per_page=100" --paginate --slurp \
             | jq --arg bot "${BOT}" '[add // [] | .[] | select(.user.login == $bot) | .body // ""]' > "${dir}/pr-bodies.json"
           gh api "repos/${REPOSITORY}/issues?state=open&labels=status%2Fapproved&per_page=100" --paginate --slurp \
-            | jq -c 'add // [] | .[] | select(.pull_request | not) | {number, title, body: (.body // "")}' > "${dir}/approved.jsonl"
+            | jq -c --arg hold "${HOLD_LABEL}" 'add // [] | .[] | select(.pull_request | not) | select(any(.labels[]?; .name == $hold) | not) | {number, title, body: (.body // "")}' > "${dir}/approved.jsonl"
           while read -r issue; do
             number="$(jq -r .number <<< "${issue}")"
             gh api "repos/${REPOSITORY}/issues/${number}/comments?per_page=100" --paginate --slurp \
