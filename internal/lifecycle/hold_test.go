@@ -12,7 +12,7 @@ const (
 )
 
 func holdEvent(event string, actor int64) TimelineEvent {
-	return TimelineEvent{Event: event, Label: HoldLabel, ActorID: actor}
+	return TimelineEvent{Event: event, Label: Label{Name: HoldLabel}, Actor: Actor{ID: actor}}
 }
 
 func TestHoldActive(t *testing.T) {
@@ -31,7 +31,7 @@ func TestHoldActive(t *testing.T) {
 		{"removed by another actor", nil, []TimelineEvent{holdEvent("labeled", holdBotID), holdEvent("unlabeled", holdOtherID)}, holdOwnerID, true, "300"},
 		{"owner removes then bot re-adds", held, []TimelineEvent{holdEvent("labeled", holdBotID), holdEvent("unlabeled", holdOwnerID), holdEvent("labeled", holdBotID)}, holdOwnerID, true, HoldLabel},
 		{"bot re-adds then owner removes", nil, []TimelineEvent{holdEvent("labeled", holdBotID), holdEvent("unlabeled", holdOwnerID), holdEvent("labeled", holdBotID), holdEvent("unlabeled", holdOwnerID)}, holdOwnerID, false, ""},
-		{"other labels ignored", nil, []TimelineEvent{{Event: "unlabeled", Label: "bug", ActorID: holdOtherID}}, holdOwnerID, false, ""},
+		{"other labels ignored", nil, []TimelineEvent{{Event: "unlabeled", Label: Label{Name: "bug"}, Actor: Actor{ID: holdOtherID}}}, holdOwnerID, false, ""},
 		{"unset owner judges label only", nil, []TimelineEvent{holdEvent("labeled", holdBotID), holdEvent("unlabeled", holdOtherID)}, 0, false, ""},
 		{"unset owner with label", held, nil, 0, true, HoldLabel},
 	}
