@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0](https://github.com/lucawalz/strata/compare/v0.1.4...v0.2.0) (2026-12-10)
+
+
+### Features
+
+* **check:** fail the gate while an owner hold is in place ([9557ee6](https://github.com/lucawalz/strata/commit/9557ee6c37e77585b0d76f9e2cb44012b1159c04))
+* **lifecycle:** decide strata commands from the configured owner id ([cd18307](https://github.com/lucawalz/strata/commit/cd18307eac8ba11acbe746f4202d6ce43b78dc16))
+* **lifecycle:** pick the oldest verified approval from the queue ([4c0b908](https://github.com/lucawalz/strata/commit/4c0b9080e23363782f303a382a8f71e8c3febbeb))
+* **mirror:** mirror a notes repository and export its issues ([9557df8](https://github.com/lucawalz/strata/commit/9557df88d8a95be80f9f7b02bb1d0d146d561a12))
+* **workflows:** add the command and worker workflows for masonbot ([1783c42](https://github.com/lucawalz/strata/commit/1783c4273b216ab793e638fa317f89b849710966))
+
+
+### Bug Fixes
+
+* **ci:** grant the notes fixture pull request read for the hold job ([310f3ed](https://github.com/lucawalz/strata/commit/310f3ed3702ddb92c3882688216298c811dafd71))
+* **commands:** decide outside the worker environment and keep hold under kill switch ([abb5193](https://github.com/lucawalz/strata/commit/abb51935c5875741f1f10aa468503b0cfd7cff36))
+* **mirror:** bound pagination and reject repeated next links ([620b740](https://github.com/lucawalz/strata/commit/620b740957b507392bc937fb49a308d4ef85c811))
+* **mirror:** pass the git auth header through the environment ([99f6025](https://github.com/lucawalz/strata/commit/99f6025a6b667e1cde139c33b913f53fae14f19e))
+* **release:** fail the image job when ko produces no digest ([38b90d6](https://github.com/lucawalz/strata/commit/38b90d6cf89e31ee75ca9f8cdaf50bd93be0b163))
+* **schema:** restrict worker model names to a safe character set ([baf362e](https://github.com/lucawalz/strata/commit/baf362e1c20bf37efdd090bc4488b300ee07110f))
+* **worker:** remove the approval label once the pull request opens ([e334ded](https://github.com/lucawalz/strata/commit/e334ded00f1dab4e45719253dccbd0926aa3b2af))
+* **worker:** skip held issues when building the approved queue ([b5c4a36](https://github.com/lucawalz/strata/commit/b5c4a3685ce9c329d878e6f8fc6e33208eec6590))
+* **worker:** stop dispatching the next item after a cancelled run ([50a9ceb](https://github.com/lucawalz/strata/commit/50a9ceb5dfcafbe77a169303e4bbf1791949d039))
+* **workflows:** confine worker file access and reject leaked secrets ([126f565](https://github.com/lucawalz/strata/commit/126f565635c7253d1f7688049708d2d709d6e98d))
+* **workflows:** open worker pull requests outside claude and reset the branch ([7a880f9](https://github.com/lucawalz/strata/commit/7a880f9601e7d79db1eb28996a941e8b9417f9d5))
+
 ## [0.1.4](https://github.com/lucawalz/strata/compare/v0.1.3...v0.1.4) (2026-11-24)
 
 
