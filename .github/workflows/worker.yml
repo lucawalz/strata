@@ -303,7 +303,7 @@ jobs:
   again:
     name: again
     needs: [pick, work, failed]
-    if: always() && needs.pick.outputs.next != '' && (needs.failed.result == 'success' || needs.failed.result == 'skipped')
+    if: ${{ !cancelled() && needs.pick.outputs.next != '' && (needs.failed.result == 'success' || needs.failed.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
