@@ -120,10 +120,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var rev string
 	switch sub {
 	case "tree":
-		var cfg config.Config
-		if cfg, err = loadConfig(*root); err == nil {
-			findings, err = check.Tree(check.Repo{Root: *root, Config: cfg})
-		}
+		findings, err = check.Tree(check.Repo{Root: *root, Config: loadConfig(*root)})
 	case "diff":
 		if *base == "" || *head == "" {
 			return fail(stderr, "--base and --head are required")
@@ -380,19 +377,12 @@ func runMirror(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func loadConfig(root string) (config.Config, error) {
-	raw, err := os.ReadFile(filepath.Join(root, "strata.yml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return config.Default(), nil
-	}
+func loadConfig(root string) config.Config {
+	cfg, err := loadStrictConfig(root)
 	if err != nil {
-		return config.Config{}, err
+		return config.Default()
 	}
-	cfg, err := config.Load(raw)
-	if err != nil {
-		return config.Default(), nil
-	}
-	return cfg, nil
+	return cfg
 }
 
 func report(findings []check.Finding, format string, stdout, stderr io.Writer) int {
