@@ -154,6 +154,8 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.pick.outputs.timeout-minutes) }}
     permissions:
       contents: read
+    env:
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
       - name: Choose Claude auth
         id: auth
@@ -215,6 +217,8 @@ jobs:
             --max-turns ${{ needs.pick.outputs.max-turns }}
             --add-dir ${{ env.PR_DIR }}
             --allowedTools "Edit,Write,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files"
+            --disallowedTools "Read(//proc/**),Read(//sys/**),Read(/${{ runner.temp }}/**),Edit(/${{ runner.temp }}/**),Read(~/.*),Read(~/.*/**),Edit(~/.*),Edit(~/.*/**)"
+          settings: '{"permissions": {"blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true}}'
           allowed_bots: ${{ steps.app-token.outputs.app-slug }}[bot],github-actions[bot]
           bot_name: ${{ steps.app-token.outputs.app-slug }}[bot]
           bot_id: ${{ steps.bot.outputs.id }}
@@ -225,6 +229,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           BRANCH: docs/issue-${{ needs.pick.outputs.next }}
           NEXT: ${{ needs.pick.outputs.next }}
+          WORKFLOW_TOKEN: ${{ github.token }}
+          CLAUDE_SECRET: ${{ steps.auth.outputs.method == 'api-key' && secrets.ANTHROPIC_API_KEY || secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           title_file="${PR_DIR}/title.txt"
           body_file="${PR_DIR}/body.md"
@@ -235,6 +241,12 @@ jobs:
           if ! grep -Eqi "(^|[^[:alnum:]_])closes #${NEXT}([^[:alnum:]_]|$)" "${body_file}"; then
             printf '\nCloses #%s\n' "${NEXT}" >> "${body_file}"
           fi
+          for secret in "${GH_TOKEN}" "${WORKFLOW_TOKEN}" "${CLAUDE_SECRET}"; do
+            if [ -n "${secret}" ] && grep -qF -f <(printf '%s\n' "${secret}") "${title_file}" "${body_file}"; then
+              echo "pull request title or body contains a secret of this job" >&2
+              exit 1
+            fi
+          done
           gh pr create --repo "${REPOSITORY}" --base main --head "${BRANCH}" --title "${title}" --body-file "${body_file}"
       - name: Require the pull request
         env:
