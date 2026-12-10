@@ -252,3 +252,26 @@ func TestCalibrateMissingKey(t *testing.T) {
 		t.Fatalf("code %d stderr %q", code, errb)
 	}
 }
+
+func TestMirrorUsageAndFailure(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "missing.pem")
+	t.Setenv("STRATA_APP_CLIENT_ID", "id")
+	t.Setenv("STRATA_APP_PRIVATE_KEY_FILE", keyFile)
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"mirror"},
+		{"mirror", "--repo", "bad", "--dir", dir},
+		{"mirror", "--repo", "o/n"},
+	} {
+		if code, _, _ := exec1(t, args...); code != exitUsage {
+			t.Errorf("%v: code %d", args, code)
+		}
+	}
+	if code, _, errb := exec1(t, "mirror", "--repo", "o/n", "--dir", dir); code != exitFindings || errb == "" {
+		t.Errorf("missing key file: code %d stderr %q", code, errb)
+	}
+	t.Setenv("STRATA_APP_CLIENT_ID", "")
+	if code, _, errb := exec1(t, "mirror", "--repo", "o/n", "--dir", dir); code != exitUsage || !strings.Contains(errb, "STRATA_APP_CLIENT_ID") {
+		t.Errorf("missing env: code %d stderr %q", code, errb)
+	}
+}

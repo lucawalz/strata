@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lucawalz/strata/internal/calibrate"
 	"github.com/lucawalz/strata/internal/check"
 	"github.com/lucawalz/strata/internal/config"
 	"github.com/lucawalz/strata/internal/gitx"
 	"github.com/lucawalz/strata/internal/lifecycle"
+	"github.com/lucawalz/strata/internal/mirror"
 	"github.com/lucawalz/strata/internal/skillsync"
 	"github.com/lucawalz/strata/skills"
 )
@@ -32,7 +34,13 @@ const (
 
 	anthropicURL = "https://api.anthropic.com"
 	apiKeyEnv    = "ANTHROPIC_API_KEY"
-	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]\n       strata queue --issues FILE --bot LOGIN\n       strata hold --labels FILE --timeline FILE [--root DIR]"
+
+	githubAPIURL      = "https://api.github.com"
+	githubWebURL      = "https://github.com"
+	appClientIDEnv    = "STRATA_APP_CLIENT_ID"
+	appPrivateKeyEnv  = "STRATA_APP_PRIVATE_KEY_FILE"
+	mirrorHTTPTimeout = 60 * time.Second
+	usage             = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]\n       strata queue --issues FILE --bot LOGIN\n       strata hold --labels FILE --timeline FILE [--root DIR]\n       strata mirror --repo OWNER/NAME --dir DIR"
 )
 
 var githubEscapes = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
@@ -69,6 +77,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if cmd == "hold" {
 		return runHold(rest, stdout, stderr)
+	}
+	if cmd == "mirror" {
+		return runMirror(rest, stdout, stderr)
 	}
 	var sub string
 	switch cmd {
@@ -332,6 +343,40 @@ func runHold(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, reason)
 		return exitFindings
 	}
+	return exitOK
+}
+
+func runMirror(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("mirror", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	repo := flags.String("repo", "", "repository as OWNER/NAME")
+	dir := flags.String("dir", "", "mirror directory")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 || *repo == "" || *dir == "" {
+		return fail(stderr, "%s", usage)
+	}
+	if _, _, err := mirror.ParseRepo(*repo); err != nil {
+		return fail(stderr, "%v", err)
+	}
+	clientID, keyFile := os.Getenv(appClientIDEnv), os.Getenv(appPrivateKeyEnv)
+	if clientID == "" || keyFile == "" {
+		return fail(stderr, "%s and %s must be set", appClientIDEnv, appPrivateKeyEnv)
+	}
+	key, err := os.ReadFile(keyFile)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitFindings
+	}
+	ctx := context.Background()
+	client := &http.Client{Timeout: mirrorHTTPTimeout}
+	token, err := mirror.InstallationToken(ctx, client, githubAPIURL, clientID, key, *repo)
+	if err == nil {
+		err = mirror.Run(ctx, mirror.Options{Repo: *repo, Dir: *dir, Token: token, APIURL: githubAPIURL, CloneURL: githubWebURL + "/" + *repo + ".git", Client: client})
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return exitFindings
+	}
+	_, _ = fmt.Fprintf(stdout, "mirrored %s to %s\n", *repo, *dir)
 	return exitOK
 }
 
