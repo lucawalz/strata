@@ -84,10 +84,16 @@ func recoverLeftovers(issues string) error {
 	return os.RemoveAll(oldDir)
 }
 
-func runGit(ctx context.Context, args ...string) error {
+func gitCommand(ctx context.Context, token string, args ...string) *exec.Cmd {
+	credentials := base64.StdEncoding.EncodeToString([]byte(gitAuthUser + ":" + token))
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.CombinedOutput()
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+credentials)
+	return cmd
+}
+
+func runGit(ctx context.Context, token string, args ...string) error {
+	out, err := gitCommand(ctx, token, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("git: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -95,16 +101,14 @@ func runGit(ctx context.Context, args ...string) error {
 }
 
 func syncGit(ctx context.Context, o Options) error {
-	credentials := base64.StdEncoding.EncodeToString([]byte(gitAuthUser + ":" + o.Token))
-	auth := []string{"-c", "http.extraHeader=Authorization: Basic " + credentials}
 	gitDir := filepath.Join(o.Dir, gitDirName)
 	if _, err := os.Stat(filepath.Join(gitDir, "HEAD")); err == nil {
-		return runGit(ctx, append(auth, "-C", gitDir, "remote", "update", "--prune")...)
+		return runGit(ctx, o.Token, "-C", gitDir, "remote", "update", "--prune")
 	}
 	if err := os.RemoveAll(gitDir); err != nil {
 		return err
 	}
-	if err := runGit(ctx, append(auth, "clone", "--mirror", o.CloneURL, gitDir)...); err != nil {
+	if err := runGit(ctx, o.Token, "clone", "--mirror", o.CloneURL, gitDir); err != nil {
 		return errors.Join(err, os.RemoveAll(gitDir))
 	}
 	return nil

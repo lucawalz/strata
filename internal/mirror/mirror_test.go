@@ -2,6 +2,7 @@ package mirror
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -266,6 +267,22 @@ func TestTokenNotInGitConfig(t *testing.T) {
 	cfg := strings.ToLower(readFile(t, filepath.Join(dir, "git", "config")))
 	if strings.Contains(cfg, testToken) || strings.Contains(cfg, "extraheader") || strings.Contains(cfg, "authorization") {
 		t.Errorf("credentials in git config:\n%s", cfg)
+	}
+}
+
+func TestGitCommandKeepsTokenOutOfArgv(t *testing.T) {
+	cmd := gitCommand(context.Background(), testToken, "clone", "--mirror", "https://example.com/o/n.git", "dir")
+	credentials := base64.StdEncoding.EncodeToString([]byte(gitAuthUser + ":" + testToken))
+	for _, arg := range cmd.Args {
+		if strings.Contains(arg, testToken) || strings.Contains(arg, credentials) || strings.Contains(strings.ToLower(arg), "authorization") {
+			t.Errorf("argv carries credentials: %q", arg)
+		}
+	}
+	env := strings.Join(cmd.Env, "\n")
+	for _, want := range []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic " + credentials} {
+		if !strings.Contains(env, want) {
+			t.Errorf("env lacks %q", want)
+		}
 	}
 }
 
