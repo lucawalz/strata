@@ -298,7 +298,12 @@ jobs:
         run: |
           gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent \
             -f body="The worker run failed: ${RUN_URL}. status/approved was removed; comment \`@strata approve\` to try again."
-          gh api -X DELETE "repos/${REPOSITORY}/issues/${NEXT}/labels/status%2Fapproved" --silent
+          if ! error="$(gh api -X DELETE "repos/${REPOSITORY}/issues/${NEXT}/labels/status%2Fapproved" --silent 2>&1)"; then
+            case "${error}" in
+              *"HTTP 404"*) ;;
+              *) echo "${error}" >&2; exit 1 ;;
+            esac
+          fi
 
   again:
     name: again
