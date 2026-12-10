@@ -58,6 +58,8 @@ func TestLoadRejects(t *testing.T) {
 		"owner zero":            "owner_id: 0\n",
 		"unknown worker key":    "worker:\n  bogus: 1\n",
 		"zero max turns":        "worker:\n  max_turns: 0\n",
+		"model with space":      "worker:\n  model: claude sonnet\n",
+		"model with quote":      "worker:\n  model: claude\"x\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load([]byte(raw)); err == nil {
