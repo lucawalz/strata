@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/lucawalz/strata/compare/v0.2.1...v0.2.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **check:** grant the hold job read access to issues ([b45cc10](https://github.com/lucawalz/strata/commit/b45cc10e5e41d031279651cf213aa6008ef50d40))
+
 ## [0.2.1](https://github.com/lucawalz/strata/compare/v0.2.0...v0.2.1) (2026-12-10)
 
 
