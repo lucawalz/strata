@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/lucawalz/strata/internal/check"
 	"github.com/lucawalz/strata/internal/config"
 	"github.com/lucawalz/strata/internal/gitx"
+	"github.com/lucawalz/strata/internal/lifecycle"
 	"github.com/lucawalz/strata/internal/skillsync"
 	"github.com/lucawalz/strata/skills"
 )
@@ -30,7 +32,7 @@ const (
 
 	anthropicURL = "https://api.anthropic.com"
 	apiKeyEnv    = "ANTHROPIC_API_KEY"
-	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR"
+	usage        = "usage: strata check tree [--root DIR] [--format text|github]\n       strata check diff --base SHA --head SHA [--root DIR] [--format text|github]\n       strata audit --before SHA --after SHA [--root DIR] [--format text|github]\n       strata calibrate --model MODEL DIR\n       strata skills sync --to DIR\n       strata config [--root DIR]\n       strata command --event FILE [--root DIR]"
 )
 
 var githubEscapes = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
@@ -55,6 +57,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if cmd == "skills" {
 		return runSkills(rest, stdout, stderr)
+	}
+	if cmd == "config" {
+		return runConfig(rest, stdout, stderr)
+	}
+	if cmd == "command" {
+		return runCommand(rest, stdout, stderr)
 	}
 	var sub string
 	switch cmd {
@@ -166,6 +174,93 @@ func runSkills(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, "%v", err)
 	}
 	_, _ = fmt.Fprintf(stdout, "synced skills to %s\n", *to)
+	return exitOK
+}
+
+func loadStrictConfig(root string) (config.Config, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "strata.yml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return config.Default(), nil
+	}
+	if err != nil {
+		return config.Config{}, err
+	}
+	return config.Load(raw)
+}
+
+func runConfig(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("config", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("root", ".", "repository root")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		return fail(stderr, "%s", usage)
+	}
+	cfg, err := loadStrictConfig(*root)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	_, _ = fmt.Fprintf(stdout, "owner_id=%d\nworker_model=%s\nworker_max_turns=%d\nworker_timeout_minutes=%d\n",
+		cfg.OwnerID, cfg.Worker.Model, cfg.Worker.MaxTurns, cfg.Worker.TimeoutMinutes)
+	return exitOK
+}
+
+type issueCommentEvent struct {
+	Comment struct {
+		Body                  string    `json:"body"`
+		PerformedViaGitHubApp *struct{} `json:"performed_via_github_app"`
+		User                  struct {
+			ID   int64  `json:"id"`
+			Type string `json:"type"`
+		} `json:"user"`
+	} `json:"comment"`
+	Issue struct {
+		Title       string    `json:"title"`
+		Body        string    `json:"body"`
+		PullRequest *struct{} `json:"pull_request"`
+	} `json:"issue"`
+}
+
+var verbNames = map[lifecycle.Verb]string{
+	lifecycle.VerbNone:      "none",
+	lifecycle.VerbApprove:   "approve",
+	lifecycle.VerbHold:      "hold",
+	lifecycle.VerbClose:     "close",
+	lifecycle.VerbUsage:     "usage",
+	lifecycle.VerbApprovePR: "approve-pr",
+}
+
+func runCommand(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("command", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("root", ".", "repository root")
+	eventPath := flags.String("event", "", "issue_comment event payload")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 || *eventPath == "" {
+		return fail(stderr, "%s", usage)
+	}
+	cfg, err := loadStrictConfig(*root)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	if cfg.OwnerID == 0 {
+		return fail(stderr, "owner_id is not set in strata.yml")
+	}
+	raw, err := os.ReadFile(*eventPath)
+	if err != nil {
+		return fail(stderr, "%v", err)
+	}
+	var ev issueCommentEvent
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		return fail(stderr, "event %s: %v", *eventPath, err)
+	}
+	verb := lifecycle.Decide(
+		lifecycle.Comment{Body: ev.Comment.Body, SenderID: ev.Comment.User.ID, SenderType: ev.Comment.User.Type, ViaApp: ev.Comment.PerformedViaGitHubApp != nil},
+		lifecycle.Target{IsPullRequest: ev.Issue.PullRequest != nil, Title: ev.Issue.Title, Body: ev.Issue.Body},
+		cfg.OwnerID)
+	_, _ = fmt.Fprintf(stdout, "verb=%s\n", verbNames[verb])
+	if verb == lifecycle.VerbApprove {
+		hash := lifecycle.SnapshotHash(ev.Issue.Title, ev.Issue.Body)
+		_, _ = fmt.Fprintf(stdout, "hash=%s\nmarker=%s\n", hash, lifecycle.ApprovalMarker(hash))
+	}
 	return exitOK
 }
 

@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lucawalz/strata/internal/lifecycle"
 )
 
 const noteText = "---\nid: %s\ntype: concept\nstatus: active\nsummary: Synthetic summary.\n---\n\n# Title\n\nBody text long enough to pass the minimum size check here.\n"
@@ -45,6 +48,47 @@ const (
 	warnCaps = "  target_min_chars: 500\n  target_max_chars: 1000\n  hard_max_chars: 2000\n"
 	failCaps = "  target_min_chars: 1\n  target_max_chars: 2\n  hard_max_chars: 3\n"
 )
+
+const eventTemplate = `{"comment":{"body":"@strata approve","user":{"id":%d,"type":"User"}},"issue":{"title":"T","body":"B"}}`
+
+func TestConfigCommand(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "strata.yml", "owner_id: 9\nworker:\n  max_turns: 7\n")
+	code, out, _ := exec1(t, "config", "--root", root)
+	want := "owner_id=9\nworker_model=claude-sonnet-5-5\nworker_max_turns=7\nworker_timeout_minutes=30\n"
+	if code != 0 || out != want {
+		t.Errorf("code %d out %q", code, out)
+	}
+	writeFile(t, root, "strata.yml", "owner_id: 0\n")
+	if code, _, _ := exec1(t, "config", "--root", root); code != 2 {
+		t.Errorf("invalid config code %d", code)
+	}
+}
+
+func TestCommandEvent(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "strata.yml", "owner_id: 9\n")
+	writeFile(t, root, "ev.json", fmt.Sprintf(eventTemplate, 9))
+	code, out, _ := exec1(t, "command", "--event", filepath.Join(root, "ev.json"), "--root", root)
+	hash := lifecycle.SnapshotHash("T", "B")
+	want := "verb=approve\nhash=" + hash + "\nmarker=" + lifecycle.ApprovalMarker(hash) + "\n"
+	if code != 0 || out != want {
+		t.Errorf("code %d out %q", code, out)
+	}
+	writeFile(t, root, "ev.json", fmt.Sprintf(eventTemplate, 5))
+	if _, out, _ := exec1(t, "command", "--event", filepath.Join(root, "ev.json"), "--root", root); out != "verb=none\n" {
+		t.Errorf("out %q", out)
+	}
+}
+
+func TestCommandWithoutOwner(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "ev.json", fmt.Sprintf(eventTemplate, 9))
+	code, _, errOut := exec1(t, "command", "--event", filepath.Join(root, "ev.json"), "--root", root)
+	if code != 2 || !strings.Contains(errOut, "owner_id is not set in strata.yml") {
+		t.Errorf("code %d err %q", code, errOut)
+	}
+}
 
 func TestTreeExitCodes(t *testing.T) {
 	cases := []struct {

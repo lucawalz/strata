@@ -15,6 +15,9 @@ const (
 	defaultHardMaxChars   = 6900
 	defaultMaxTags        = 8
 	defaultAllowedSigners = ".github/allowed_signers"
+	defaultWorkerModel    = "claude-sonnet-5-5"
+	defaultWorkerMaxTurns = 40
+	defaultWorkerTimeout  = 30
 )
 
 type Caps struct {
@@ -23,11 +26,19 @@ type Caps struct {
 	HardMaxChars   int `yaml:"hard_max_chars"`
 }
 
+type Worker struct {
+	Model          string `yaml:"model"`
+	MaxTurns       int    `yaml:"max_turns"`
+	TimeoutMinutes int    `yaml:"timeout_minutes"`
+}
+
 type Config struct {
 	Caps            Caps     `yaml:"caps"`
 	MaxTags         int      `yaml:"max_tags"`
 	GovernancePaths []string `yaml:"governance_paths"`
 	AllowedSigners  string   `yaml:"allowed_signers"`
+	OwnerID         int64    `yaml:"owner_id"`
+	Worker          Worker   `yaml:"worker"`
 }
 
 func Default() Config {
@@ -40,6 +51,11 @@ func Default() Config {
 		MaxTags:         defaultMaxTags,
 		GovernancePaths: []string{".github/", "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".claude/", ".mcp.json", "justfile", "scripts/", "strata.yml"},
 		AllowedSigners:  defaultAllowedSigners,
+		Worker: Worker{
+			Model:          defaultWorkerModel,
+			MaxTurns:       defaultWorkerMaxTurns,
+			TimeoutMinutes: defaultWorkerTimeout,
+		},
 	}
 }
 
