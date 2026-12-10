@@ -1,0 +1,104 @@
+name: commands
+
+on:
+  workflow_call:
+    secrets:
+      MASON_APP_CLIENT_ID:
+        required: false
+      MASON_APP_PRIVATE_KEY:
+        required: false
+
+permissions: {}
+
+jobs:
+  command:
+    name: command
+    if: github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    environment: worker
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install strata
+        env:
+          STRATA_REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          STRATA_REF: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          GOBIN: ${{ runner.temp }}/bin
+          GOWORK: "off"
+        run: |
+          src="${RUNNER_TEMP}/strata-src"
+          git init -q "${src}"
+          git -C "${src}" fetch -q --depth 1 "https://github.com/${STRATA_REPOSITORY}" "${STRATA_REF}"
+          git -C "${src}" checkout -q FETCH_HEAD
+          cd "${src}"
+          go install ./cmd/strata
+      - name: Decide the command
+        id: decide
+        run: |
+          "${RUNNER_TEMP}/bin/strata" command --event "${GITHUB_EVENT_PATH}" --root . >> "${GITHUB_OUTPUT}"
+      - name: Require masonbot secrets
+        if: steps.decide.outputs.verb != 'none'
+        env:
+          APP_CLIENT_ID: ${{ secrets.MASON_APP_CLIENT_ID }}
+          APP_KEY: ${{ secrets.MASON_APP_PRIVATE_KEY }}
+        run: |
+          if [ -z "${APP_CLIENT_ID}" ] || [ -z "${APP_KEY}" ]; then echo "masonbot App secrets missing from the worker environment" >&2; exit 1; fi
+      - id: app-token
+        if: steps.decide.outputs.verb != 'none'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.MASON_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MASON_APP_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Apply the command
+        if: steps.decide.outputs.verb != 'none'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          VERB: ${{ steps.decide.outputs.verb }}
+          HASH: ${{ steps.decide.outputs.hash }}
+          MARKER: ${{ steps.decide.outputs.marker }}
+          KILL_SWITCH: ${{ vars.STRATA_KILL_SWITCH }}
+          APPROVED_LABEL: status/approved
+          HOLD_LABEL: do-not-merge/hold
+        run: |
+          issue="repos/${REPOSITORY}/issues/${NUMBER}"
+          reply() { gh api "${issue}/comments" -f body="$1" --silent; }
+          if [ "${KILL_SWITCH}" = on ]; then
+            reply "strata is stopped (STRATA_KILL_SWITCH is on)"
+            exit 0
+          fi
+          case "${VERB}" in
+            approve)
+              reply "$(printf '%s\nApproved snapshot %s.' "${MARKER}" "${HASH}")"
+              gh api "${issue}/labels" -f "labels[]=${APPROVED_LABEL}" --silent
+              ;;
+            hold)
+              gh api "${issue}/labels" -f "labels[]=${HOLD_LABEL}" --silent
+              ;;
+            close)
+              reply "Closed at the owner's request."
+              gh api -X PATCH "${issue}" -f state=closed --silent
+              ;;
+            usage)
+              reply "Commands go alone on the first line of a comment: \`@strata approve\` (issues only), \`@strata hold\` or \`@strata close\`."
+              ;;
+            approve-pr)
+              reply "\`@strata approve\` works on issues only; merging a pull request stays manual."
+              ;;
+            *)
+              echo "unknown verb ${VERB}" >&2
+              exit 1
+              ;;
+          esac
