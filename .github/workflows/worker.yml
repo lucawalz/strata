@@ -319,5 +319,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           WORKFLOW_FILE: ${{ inputs.workflow-file }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          gh workflow run "${WORKFLOW_FILE}" --repo "${REPOSITORY}"
+          gh workflow run "${WORKFLOW_FILE}" --repo "${REPOSITORY}" --ref "${DEFAULT_BRANCH}"
