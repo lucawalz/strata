@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.3](https://github.com/lucawalz/strata/compare/v0.2.2...v0.2.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **workflows:** pass the default branch when the worker dispatches itself ([c4b1870](https://github.com/lucawalz/strata/commit/c4b187092a38e91bea9372eecf096e008eaf2131))
+
 ## [0.2.2](https://github.com/lucawalz/strata/compare/v0.2.1...v0.2.2) (2026-12-10)
 
 
