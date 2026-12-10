@@ -47,16 +47,9 @@ func parseKey(key []byte) (*rsa.PrivateKey, error) {
 	if block == nil {
 		return nil, errors.New("private key is not PEM encoded")
 	}
-	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		return k, nil
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	k, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("private key: %w", err)
-	}
-	k, ok := parsed.(*rsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("private key is not RSA")
 	}
 	return k, nil
 }

@@ -87,25 +87,16 @@ func TestInstallationToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
+	got, err := InstallationToken(context.Background(), srv.Client(), srv.URL, "client-1", pkcs1PEM(key), "o/n")
+	if err != nil || got != "ghs_x" {
+		t.Fatalf("token %q err %v", got, err)
 	}
-	for name, pemBytes := range map[string][]byte{
-		"pkcs1": pkcs1PEM(key),
-		"pkcs8": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}),
-	} {
-		got, err := InstallationToken(context.Background(), srv.Client(), srv.URL, "client-1", pemBytes, "o/n")
-		if err != nil || got != "ghs_x" {
-			t.Fatalf("%s: token %q err %v", name, got, err)
-		}
-		want := map[string]any{
-			"repositories": []any{"n"},
-			"permissions":  map[string]any{"contents": "read", "issues": "read", "pull_requests": "read", "metadata": "read"},
-		}
-		if !reflect.DeepEqual(gotBody, want) {
-			t.Errorf("%s: body %v", name, gotBody)
-		}
+	want := map[string]any{
+		"repositories": []any{"n"},
+		"permissions":  map[string]any{"contents": "read", "issues": "read", "pull_requests": "read", "metadata": "read"},
+	}
+	if !reflect.DeepEqual(gotBody, want) {
+		t.Errorf("body %v", gotBody)
 	}
 }
 
