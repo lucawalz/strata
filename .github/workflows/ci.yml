@@ -114,6 +114,7 @@ jobs:
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
+      pull-requests: read
     with:
       root: testdata/workflow-repo
       mode: tree
