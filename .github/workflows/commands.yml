@@ -11,14 +11,17 @@ on:
 permissions: {}
 
 jobs:
-  command:
-    name: command
+  decide:
+    name: decide
     if: github.event_name == 'issue_comment' && github.event.action == 'created' && github.event.sender.type != 'Bot'
     runs-on: ubuntu-latest
-    environment: worker
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      verb: ${{ steps.decide.outputs.verb }}
+      hash: ${{ steps.decide.outputs.hash }}
+      marker: ${{ steps.decide.outputs.marker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,15 +48,23 @@ jobs:
         id: decide
         run: |
           "${RUNNER_TEMP}/bin/strata" command --event "${GITHUB_EVENT_PATH}" --root . >> "${GITHUB_OUTPUT}"
+
+  apply:
+    name: apply
+    needs: decide
+    if: needs.decide.outputs.verb != 'none'
+    runs-on: ubuntu-latest
+    environment: worker
+    timeout-minutes: 5
+    permissions: {}
+    steps:
       - name: Require masonbot secrets
-        if: steps.decide.outputs.verb != 'none'
         env:
           APP_CLIENT_ID: ${{ secrets.MASON_APP_CLIENT_ID }}
           APP_KEY: ${{ secrets.MASON_APP_PRIVATE_KEY }}
         run: |
           if [ -z "${APP_CLIENT_ID}" ] || [ -z "${APP_KEY}" ]; then echo "masonbot App secrets missing from the worker environment" >&2; exit 1; fi
       - id: app-token
-        if: steps.decide.outputs.verb != 'none'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.MASON_APP_CLIENT_ID }}
@@ -61,24 +72,27 @@ jobs:
           permission-issues: write
           permission-pull-requests: write
       - name: Apply the command
-        if: steps.decide.outputs.verb != 'none'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number }}
-          VERB: ${{ steps.decide.outputs.verb }}
-          HASH: ${{ steps.decide.outputs.hash }}
-          MARKER: ${{ steps.decide.outputs.marker }}
+          VERB: ${{ needs.decide.outputs.verb }}
+          HASH: ${{ needs.decide.outputs.hash }}
+          MARKER: ${{ needs.decide.outputs.marker }}
           KILL_SWITCH: ${{ vars.STRATA_KILL_SWITCH }}
           APPROVED_LABEL: status/approved
           HOLD_LABEL: do-not-merge/hold
         run: |
           issue="repos/${REPOSITORY}/issues/${NUMBER}"
           reply() { gh api "${issue}/comments" -f body="$1" --silent; }
-          if [ "${KILL_SWITCH}" = on ]; then
-            reply "strata is stopped (STRATA_KILL_SWITCH is on)"
-            exit 0
-          fi
+          case "${VERB}" in
+            approve|approve-pr|usage)
+              if [ "${KILL_SWITCH}" = on ]; then
+                reply "strata is stopped (STRATA_KILL_SWITCH is on)"
+                exit 0
+              fi
+              ;;
+          esac
           case "${VERB}" in
             approve)
               reply "$(printf '%s\nApproved snapshot %s.' "${MARKER}" "${HASH}")"
