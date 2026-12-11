@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/lucawalz/strata/compare/v0.2.3...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** quote claude's last message when a worker run fails ([a9bb0f4](https://github.com/lucawalz/strata/commit/a9bb0f438ced0494d48faa3aee1ab0cb7583174e))
+
+
+### Bug Fixes
+
+* **workflows:** fence the quoted claude message and fall back to text ([e6d8bb9](https://github.com/lucawalz/strata/commit/e6d8bb907c654633b7b182e598a211b831107fc6))
+
 ## [0.2.3](https://github.com/lucawalz/strata/compare/v0.2.2...v0.2.3) (2026-12-10)
 
 
