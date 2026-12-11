@@ -155,6 +155,8 @@ jobs:
     timeout-minutes: ${{ fromJSON(needs.pick.outputs.timeout-minutes) }}
     permissions:
       contents: read
+    outputs:
+      excerpt: ${{ steps.excerpt.outputs.excerpt }}
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
@@ -205,7 +207,8 @@ jobs:
           fi
           rm -rf "${PR_DIR}"
           mkdir -p "${PR_DIR}"
-      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+      - id: claude
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           CLAUDE_BRANCH: docs/issue-${{ needs.pick.outputs.next }}
         with:
@@ -273,6 +276,29 @@ jobs:
             | jq --arg bot "${BOT}" --argjson number "${NEXT}" \
               '[add // [] | .[] | select(.user.login == $bot) | .body // "" | select(test("(?i)\\bcloses #\($number)\\b"))] | length')"
           if [ "${count}" -lt 1 ]; then echo "no open pull request by ${BOT} closes #${NEXT}" >&2; exit 1; fi
+      - name: Quote Claude's last message
+        id: excerpt
+        if: failure()
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          WORKFLOW_TOKEN: ${{ github.token }}
+          CLAUDE_SECRET: ${{ steps.auth.outputs.method == 'api-key' && secrets.ANTHROPIC_API_KEY || secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          EXCERPT_LENGTH: "500"
+        run: |
+          if [ ! -f "${EXECUTION_FILE}" ]; then exit 0; fi
+          result_file="${RUNNER_TEMP}/claude-result.txt"
+          if ! jq -j '[.[] | select(.type == "result")] | last | .result // empty' "${EXECUTION_FILE}" > "${result_file}"; then exit 0; fi
+          for secret in "${GH_TOKEN}" "${WORKFLOW_TOKEN}" "${CLAUDE_SECRET}"; do
+            if [ -n "${secret}" ] && grep -qF -f <(printf '%s\n' "${secret}") "${result_file}"; then
+              echo "Claude's last message contains a secret of this job" >&2
+              exit 0
+            fi
+          done
+          excerpt="$(jq -Rrs --argjson length "${EXCERPT_LENGTH}" 'gsub("\\s+"; " ") | ltrimstr(" ") | .[:$length] | rtrimstr(" ")' "${result_file}")"
+          if [ -z "${excerpt}" ]; then exit 0; fi
+          delimiter="EXCERPT_$(openssl rand -hex 16)"
+          printf 'excerpt<<%s\n%s\n%s\n' "${delimiter}" "${excerpt}" "${delimiter}" >> "${GITHUB_OUTPUT}"
 
   failed:
     name: failed
@@ -295,9 +321,13 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           NEXT: ${{ needs.pick.outputs.next }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EXCERPT: ${{ needs.work.outputs.excerpt }}
         run: |
-          gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent \
-            -f body="The worker run failed: ${RUN_URL}. status/approved was removed; comment \`@strata approve\` to try again."
+          body_file="${RUNNER_TEMP}/comment.md"
+          printf '%s\n' "The worker run failed: ${RUN_URL}. status/approved was removed; comment \`@strata approve\` to try again." > "${body_file}"
+          if [ -n "${EXCERPT}" ]; then printf '\nClaude said:\n\n> %s\n' "${EXCERPT}" >> "${body_file}"; fi
+          jq -n --rawfile body "${body_file}" '{body: $body}' \
+            | gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent --input -
           if ! error="$(gh api -X DELETE "repos/${REPOSITORY}/issues/${NEXT}/labels/status%2Fapproved" --silent 2>&1)"; then
             case "${error}" in
               *"HTTP 404"*) ;;
