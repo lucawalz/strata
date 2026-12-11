@@ -288,14 +288,14 @@ jobs:
         run: |
           if [ ! -f "${EXECUTION_FILE}" ]; then exit 0; fi
           result_file="${RUNNER_TEMP}/claude-result.txt"
-          if ! jq -j '[.[] | select(.type == "result")] | last | .result // empty' "${EXECUTION_FILE}" > "${result_file}"; then exit 0; fi
+          if ! jq -j '([.[] | select(.type == "result")] | last | .result) // ([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last) // empty' "${EXECUTION_FILE}" > "${result_file}"; then exit 0; fi
           for secret in "${GH_TOKEN}" "${WORKFLOW_TOKEN}" "${CLAUDE_SECRET}"; do
             if [ -n "${secret}" ] && grep -qF -f <(printf '%s\n' "${secret}") "${result_file}"; then
               echo "Claude's last message contains a secret of this job" >&2
               exit 0
             fi
           done
-          excerpt="$(jq -Rrs --argjson length "${EXCERPT_LENGTH}" 'gsub("\\s+"; " ") | ltrimstr(" ") | .[:$length] | rtrimstr(" ")' "${result_file}")"
+          excerpt="$(jq -Rrs --argjson length "${EXCERPT_LENGTH}" 'gsub("[\u0060~]"; "") | gsub("\\s+"; " ") | ltrimstr(" ") | .[:$length] | rtrimstr(" ")' "${result_file}")"
           if [ -z "${excerpt}" ]; then exit 0; fi
           delimiter="EXCERPT_$(openssl rand -hex 16)"
           printf 'excerpt<<%s\n%s\n%s\n' "${delimiter}" "${excerpt}" "${delimiter}" >> "${GITHUB_OUTPUT}"
@@ -324,10 +324,14 @@ jobs:
           EXCERPT: ${{ needs.work.outputs.excerpt }}
         run: |
           body_file="${RUNNER_TEMP}/comment.md"
-          printf '%s\n' "The worker run failed: ${RUN_URL}. status/approved was removed; comment \`@strata approve\` to try again." > "${body_file}"
-          if [ -n "${EXCERPT}" ]; then printf '\nClaude said:\n\n> %s\n' "${EXCERPT}" >> "${body_file}"; fi
-          jq -n --rawfile body "${body_file}" '{body: $body}' \
-            | gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent --input -
+          message="The worker run failed: ${RUN_URL}. status/approved was removed; comment \`@strata approve\` to try again."
+          printf '%s\n' "${message}" > "${body_file}"
+          if [ -n "${EXCERPT}" ]; then printf '\nClaude said:\n\n~~~text\n%s\n~~~\n' "${EXCERPT}" >> "${body_file}"; fi
+          if payload="$(jq -n --rawfile body "${body_file}" '{body: $body}')"; then
+            gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent --input - <<< "${payload}"
+          else
+            gh api "repos/${REPOSITORY}/issues/${NEXT}/comments" --silent -f body="${message}"
+          fi
           if ! error="$(gh api -X DELETE "repos/${REPOSITORY}/issues/${NEXT}/labels/status%2Fapproved" --silent 2>&1)"; then
             case "${error}" in
               *"HTTP 404"*) ;;
